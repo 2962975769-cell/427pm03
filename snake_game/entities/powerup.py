@@ -3,7 +3,7 @@
 """
 import random
 from enum import Enum, auto
-from typing import List, Tuple, Any
+from typing import List, Tuple, Any, Set
 
 class PowerUpType(Enum):
     SPEED = auto()
@@ -72,7 +72,7 @@ class PowerUp:
         return self.NAMES.get(self.powerup_type, "未知")
     
     def get_position(self) -> Tuple[int, int]:
-        """获取道具位置"""
+        """统一接口：获取位置"""
         return self.position
 
 class PowerUpManager:
@@ -90,6 +90,14 @@ class PowerUpManager:
         """重置道具管理器"""
         self.powerups = []
     
+    def _get_entity_position(self, entity: Any) -> Optional[Tuple[int, int]]:
+        """统一获取实体位置的方法"""
+        if hasattr(entity, 'get_position'):
+            return entity.get_position()
+        elif hasattr(entity, 'position'):
+            return entity.position
+        return None
+    
     def maybe_spawn(self,
                      snake_body: List[Tuple[int, int]],
                      obstacles: List[Any],
@@ -101,32 +109,72 @@ class PowerUpManager:
         if random.random() > self.SPAWN_CHANCE:
             return
         
-        occupied_positions = set(snake_body)
+        occupied_positions: Set[Tuple[int, int]] = set(snake_body)
         occupied_positions.add(food_position)
-        for obstacle in obstacles:
-            occupied_positions.add(obstacle.position)
-        for powerup in self.powerups:
-            occupied_positions.add(powerup.position)
         
-        for _ in range(50):
+        for obstacle in obstacles:
+            pos = self._get_entity_position(obstacle)
+            if pos:
+                occupied_positions.add(pos)
+        
+        for powerup in self.powerups:
+            pos = self._get_entity_position(powerup)
+            if pos:
+                occupied_positions.add(pos)
+        
+        total_cells = self.grid_width * self.grid_height
+        
+        if len(occupied_positions) >= total_cells:
+            return
+        
+        if len(occupied_positions) < total_cells * 0.3:
+            self._spawn_random_try(occupied_positions)
+        else:
+            self._spawn_from_available(occupied_positions)
+    
+    def _spawn_random_try(self, occupied_positions: Set[Tuple[int, int]]) -> bool:
+        """随机尝试生成（快速）"""
+        max_attempts = 50
+        
+        for _ in range(max_attempts):
             x = random.randint(0, self.grid_width - 1)
             y = random.randint(0, self.grid_height - 1)
             pos = (x, y)
             
-            if pos in occupied_positions:
-                continue
-            
-            powerup_types = list(PowerUpType)
-            powerup_type = random.choice(powerup_types)
-            
-            powerup = PowerUp(
-                position=pos,
-                powerup_type=powerup_type,
-                grid_width=self.grid_width,
-                grid_height=self.grid_height
-            )
-            self.powerups.append(powerup)
-            break
+            if pos not in occupied_positions:
+                return self._create_powerup(pos)
+        
+        return False
+    
+    def _spawn_from_available(self, occupied_positions: Set[Tuple[int, int]]) -> bool:
+        """从可用位置生成"""
+        available_positions: List[Tuple[int, int]] = []
+        
+        for x in range(self.grid_width):
+            for y in range(self.grid_height):
+                pos = (x, y)
+                if pos not in occupied_positions:
+                    available_positions.append(pos)
+        
+        if not available_positions:
+            return False
+        
+        pos = random.choice(available_positions)
+        return self._create_powerup(pos)
+    
+    def _create_powerup(self, position: Tuple[int, int]) -> bool:
+        """创建道具"""
+        powerup_types = list(PowerUpType)
+        powerup_type = random.choice(powerup_types)
+        
+        powerup = PowerUp(
+            position=position,
+            powerup_type=powerup_type,
+            grid_width=self.grid_width,
+            grid_height=self.grid_height
+        )
+        self.powerups.append(powerup)
+        return True
     
     def update(self) -> None:
         """更新所有道具"""

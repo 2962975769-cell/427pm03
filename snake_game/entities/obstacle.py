@@ -3,7 +3,7 @@
 """
 import random
 from enum import Enum, auto
-from typing import List, Tuple, Any, Optional
+from typing import List, Tuple, Any, Optional, Set
 
 class ObstacleType(Enum):
     STATIC = auto()
@@ -31,6 +31,10 @@ class Obstacle:
         self.movement_direction = 1
         self.movement_counter = 0
         self.movement_interval = 3
+    
+    def get_position(self) -> Tuple[int, int]:
+        """统一接口：获取位置"""
+        return self.position
     
     def update(self) -> None:
         """更新障碍物状态（动态障碍物移动）"""
@@ -65,10 +69,6 @@ class Obstacle:
             new_x = max(0, min(self.grid_width - 1, x + dx))
             new_y = max(0, min(self.grid_height - 1, y + dy))
             self.position = (new_x, new_y)
-    
-    def get_position(self) -> Tuple[int, int]:
-        """获取障碍物位置"""
-        return self.position
 
 class ObstacleManager:
     """障碍物管理器"""
@@ -88,6 +88,18 @@ class ObstacleManager:
         """设置难度级别"""
         self.difficulty_level = difficulty
     
+    def _is_in_safe_zone(self, x: int, y: int) -> bool:
+        """检查位置是否在安全区域（蛇的初始位置附近）"""
+        safe_margin = 3
+        init_x, init_y = 10, 10
+        
+        return (abs(x - init_x) < safe_margin and abs(y - init_y) < safe_margin)
+    
+    def _is_near_boundary(self, x: int, y: int, margin: int = 2) -> bool:
+        """检查位置是否靠近边界"""
+        return (x < margin or x >= self.grid_width - margin or
+                y < margin or y >= self.grid_height - margin)
+    
     def _generate_static_obstacles(self) -> None:
         """根据难度生成静态障碍物"""
         obstacle_count = {
@@ -99,8 +111,7 @@ class ObstacleManager:
         if obstacle_count == 0:
             return
         
-        occupied_positions = set()
-        safe_margin = 3
+        occupied_positions: Set[Tuple[int, int]] = set()
         
         for _ in range(obstacle_count):
             for _ in range(100):
@@ -108,7 +119,10 @@ class ObstacleManager:
                 y = random.randint(0, self.grid_height - 1)
                 pos = (x, y)
                 
-                if (x < safe_margin and y < safe_margin) or pos in occupied_positions:
+                if self._is_in_safe_zone(x, y):
+                    continue
+                
+                if pos in occupied_positions:
                     continue
                 
                 occupied_positions.add(pos)
@@ -121,6 +135,28 @@ class ObstacleManager:
                 self.obstacles.append(obstacle)
                 break
     
+    def _is_valid_dynamic_spawn(self, x: int, y: int, 
+                                   occupied_positions: Set[Tuple[int, int]],
+                                   pattern: MovementPattern) -> bool:
+        """检查动态障碍物生成位置是否有效
+        
+        确保动态障碍物有足够的移动空间
+        """
+        if self._is_in_safe_zone(x, y):
+            return False
+        
+        if (x, y) in occupied_positions:
+            return False
+        
+        if pattern == MovementPattern.HORIZONTAL:
+            if self._is_near_boundary(x, y, margin=3):
+                return False
+        elif pattern == MovementPattern.VERTICAL:
+            if self._is_near_boundary(x, y, margin=3):
+                return False
+        
+        return True
+    
     def maybe_spawn_dynamic(self, 
                              snake_body: List[Tuple[int, int]],
                              powerups: List[Any],
@@ -132,29 +168,40 @@ class ObstacleManager:
         if random.random() > 0.01:
             return
         
-        if len([o for o in self.obstacles if o.obstacle_type == ObstacleType.DYNAMIC]) >= 3:
+        dynamic_count = len([
+            o for o in self.obstacles 
+            if o.obstacle_type == ObstacleType.DYNAMIC
+        ])
+        if dynamic_count >= 3:
             return
         
-        occupied_positions = set(snake_body)
+        occupied_positions: Set[Tuple[int, int]] = set(snake_body)
         occupied_positions.add(food_position)
+        
         for obstacle in self.obstacles:
             occupied_positions.add(obstacle.position)
+        
         for powerup in powerups:
-            occupied_positions.add(powerup.position)
+            if hasattr(powerup, 'position'):
+                occupied_positions.add(powerup.position)
+            elif hasattr(powerup, 'get_position'):
+                pos = powerup.get_position()
+                if pos:
+                    occupied_positions.add(pos)
+        
+        patterns = [MovementPattern.HORIZONTAL, MovementPattern.VERTICAL, MovementPattern.RANDOM]
         
         for _ in range(50):
             x = random.randint(0, self.grid_width - 1)
             y = random.randint(0, self.grid_height - 1)
-            pos = (x, y)
             
-            if pos in occupied_positions:
-                continue
-            
-            patterns = [MovementPattern.HORIZONTAL, MovementPattern.VERTICAL, MovementPattern.RANDOM]
             pattern = random.choice(patterns)
             
+            if not self._is_valid_dynamic_spawn(x, y, occupied_positions, pattern):
+                continue
+            
             obstacle = Obstacle(
-                position=pos,
+                position=(x, y),
                 obstacle_type=ObstacleType.DYNAMIC,
                 movement_pattern=pattern,
                 grid_width=self.grid_width,

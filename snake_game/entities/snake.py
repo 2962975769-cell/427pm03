@@ -2,7 +2,7 @@
 蛇实体模块
 """
 from enum import Enum, auto
-from typing import List, Tuple
+from typing import List, Tuple, Optional
 import random
 
 class Direction(Enum):
@@ -47,13 +47,21 @@ class Snake:
         self.grow_pending = 0
         self.speed_multiplier = 1.0
     
-    def get_head_position(self) -> Tuple[int, int]:
+    def get_head_position(self) -> Optional[Tuple[int, int]]:
         """获取蛇头位置"""
+        if not self.body:
+            return None
         return self.body[0]
     
-    def get_tail_position(self) -> Tuple[int, int]:
+    def get_tail_position(self) -> Optional[Tuple[int, int]]:
         """获取蛇尾位置"""
+        if not self.body:
+            return None
         return self.body[-1]
+    
+    def get_position(self) -> Optional[Tuple[int, int]]:
+        """统一接口：获取位置（蛇头位置）"""
+        return self.get_head_position()
     
     def change_direction(self, new_direction: Direction) -> None:
         """改变移动方向（防止180度转向）"""
@@ -72,9 +80,16 @@ class Snake:
     
     def update(self, is_slowing: bool = False) -> None:
         """更新蛇的位置"""
+        if not self.body:
+            return
+        
         self.direction = self.next_direction
         
-        head_x, head_y = self.get_head_position()
+        head = self.get_head_position()
+        if head is None:
+            return
+        
+        head_x, head_y = head
         
         if self.direction == Direction.UP:
             new_head = (head_x, head_y - 1)
@@ -84,6 +99,8 @@ class Snake:
             new_head = (head_x - 1, head_y)
         elif self.direction == Direction.RIGHT:
             new_head = (head_x + 1, head_y)
+        else:
+            return
         
         self.body.insert(0, new_head)
         

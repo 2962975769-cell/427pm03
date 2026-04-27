@@ -1,7 +1,8 @@
 """
 连击奖励系统模块
 """
-from typing import Dict
+import pygame.time
+from typing import Dict, Optional
 
 class ComboSystem:
     """连击系统"""
@@ -30,8 +31,6 @@ class ComboSystem:
     
     def increment(self) -> None:
         """增加连击计数"""
-        import pygame.time
-        
         current_time = pygame.time.get_ticks()
         
         if self.last_eat_time > 0:
@@ -44,6 +43,17 @@ class ComboSystem:
         
         if self.combo_count >= 2:
             self.total_combo_bonus += self.get_bonus_points()
+    
+    def update_timeout(self) -> None:
+        """检查并更新连击超时状态（每帧调用）"""
+        if self.last_eat_time == 0:
+            return
+        
+        current_time = pygame.time.get_ticks()
+        time_since_last = current_time - self.last_eat_time
+        
+        if time_since_last > self.COMBO_TIMEOUT:
+            self.reset()
     
     def reset(self) -> None:
         """重置连击计数"""
@@ -72,18 +82,24 @@ class ComboSystem:
         """获取总连击奖励分数"""
         return self.total_combo_bonus
     
-    def is_timeout(self, current_time: int) -> bool:
+    def is_timeout(self, current_time: Optional[int] = None) -> bool:
         """检查连击是否超时"""
         if self.last_eat_time == 0:
             return False
         
+        if current_time is None:
+            current_time = pygame.time.get_ticks()
+        
         time_since_last = current_time - self.last_eat_time
         return time_since_last > self.COMBO_TIMEOUT
     
-    def get_remaining_time(self, current_time: int) -> int:
+    def get_remaining_time(self, current_time: Optional[int] = None) -> int:
         """获取连击剩余时间（毫秒）"""
         if self.last_eat_time == 0:
             return 0
+        
+        if current_time is None:
+            current_time = pygame.time.get_ticks()
         
         time_since_last = current_time - self.last_eat_time
         remaining = self.COMBO_TIMEOUT - time_since_last
